@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_opening">Abriendo la cámara trasera…</string>
+    <string name="capture_camera_error">No se pudo usar la cámara trasera. Cierra la pantalla y vuelve a abrirla.</string>
+    <string name="capture_permission_needed">Permite el acceso a la cámara para tomar fotos. Si Android ya no muestra la solicitud, actívalo en Ajustes.</string>
+    <string name="capture_grant_permission">Permitir cámara</string>
+    <string name="capture_manual">Tomar foto</string>
+    <string name="capture_start_automatic">Iniciar captura automática</string>
+    <string name="capture_stop_automatic">Detener captura automática</string>
+    <string name="capture_close">Volver al menú</string>
+    <string name="capture_save_error">No se pudo guardar la foto. Comprueba el espacio disponible y vuelve a intentarlo.</string>
+    <plurals name="capture_count">
+        <item quantity="one">%d foto guardada</item>
+        <item quantity="other">%d fotos guardadas</item>
+    </plurals>
+</resources>

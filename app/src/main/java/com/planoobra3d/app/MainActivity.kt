@@ -1,6 +1,7 @@
 package com.planoobra3d.app
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -39,6 +40,10 @@ class MainActivity : Activity() {
             val button = Button(this).apply {
                 text = name
                 setOnClickListener {
+                    if (name == "Nuevo escaneo") {
+                        startActivity(Intent(this@MainActivity, CaptureActivity::class.java))
+                        return@setOnClickListener
+                    }
                     Toast.makeText(
                         this@MainActivity,
                         name,
