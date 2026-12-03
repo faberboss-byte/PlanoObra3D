@@ -275,7 +275,16 @@ class CaptureActivity : ComponentActivity() {
         Log.e(TAG, "Could not save capture", error)
         saving = false
         stopAutomatic()
-        if (!isFinishing && !isDestroyed) status.setText(R.string.capture_save_error)
+        if (!isFinishing && !isDestroyed) {
+            val message = if (error is ImageCaptureException &&
+                error.imageCaptureError != ImageCapture.ERROR_FILE_IO
+            ) {
+                R.string.capture_photo_error
+            } else {
+                R.string.capture_save_error
+            }
+            status.setText(message)
+        }
     }
 
     private fun stopAutomatic() {
