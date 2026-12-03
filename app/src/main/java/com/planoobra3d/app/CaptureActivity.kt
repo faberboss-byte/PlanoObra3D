@@ -49,7 +49,7 @@ class CaptureActivity : ComponentActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val nextCapture = Runnable { takePhoto() }
-    private val mainExecutor by lazy { ContextCompat.getMainExecutor(this) }
+    private val cameraCallbackExecutor by lazy { ContextCompat.getMainExecutor(this) }
 
     private val requestCamera = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -219,7 +219,7 @@ class CaptureActivity : ComponentActivity() {
                 Log.e(TAG, "Could not open rear camera", error)
                 status.setText(R.string.capture_camera_error)
             }
-        }, mainExecutor)
+        }, cameraCallbackExecutor)
     }
 
     private fun takePhoto() {
@@ -241,7 +241,7 @@ class CaptureActivity : ComponentActivity() {
         val destination = File(session, "${pending.nameWithoutExtension}.jpg")
         capture.takePicture(
             ImageCapture.OutputFileOptions.Builder(pending).build(),
-            mainExecutor,
+            cameraCallbackExecutor,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                     if (pending.length() == 0L || !pending.renameTo(destination)) {
