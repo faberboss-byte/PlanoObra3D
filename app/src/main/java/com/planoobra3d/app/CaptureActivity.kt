@@ -1,0 +1,314 @@
+package com.planoobra3d.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.OrientationEventListener
+import android.view.Surface
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+
+class CaptureActivity : ComponentActivity() {
+
+    private lateinit var previewView: PreviewView
+    private lateinit var status: TextView
+    private lateinit var manualButton: Button
+    private lateinit var automaticButton: Button
+    private lateinit var permissionButton: Button
+    private lateinit var orientationListener: OrientationEventListener
+    private lateinit var session: File
+    private var provider: ProcessCameraProvider? = null
+    private var preview: Preview? = null
+    private var imageCapture: ImageCapture? = null
+    private var foreground = false
+    private var streaming = false
+    private var cameraError = false
+    private var automatic = false
+    private var saving = false
+    private var savedCount = 0
+    private var captureRotation = Surface.ROTATION_0
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val nextCapture = Runnable { takePhoto() }
+    private val cameraCallbackExecutor by lazy { ContextCompat.getMainExecutor(this) }
+
+    private val requestCamera = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        permissionButton.isEnabled = true
+        permissionButton.isVisibleWhen(!granted)
+        if (granted) {
+            openCamera()
+        } else {
+            status.setText(R.string.capture_permission_needed)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val sessionId = savedInstanceState?.getString(SESSION_ID) ?: UUID.randomUUID().toString()
+        session = File(filesDir, "captures/$sessionId")
+        savedCount = session.listFiles { file -> file.extension == "jpg" }?.size ?: 0
+
+        previewView = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+        status = TextView(this).apply {
+            accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE
+            setText(R.string.capture_opening)
+        }
+        permissionButton = Button(this).apply {
+            setText(R.string.capture_grant_permission)
+            isVisibleWhen(false)
+            setOnClickListener { askForCamera() }
+        }
+        manualButton = Button(this).apply {
+            setText(R.string.capture_manual)
+            setOnClickListener { takePhoto() }
+        }
+        automaticButton = Button(this).apply {
+            setOnClickListener {
+                if (automatic) {
+                    stopAutomatic()
+                } else {
+                    automatic = true
+                    takePhoto()
+                }
+            }
+        }
+        val closeButton = Button(this).apply {
+            setText(R.string.capture_close)
+            setOnClickListener { finish() }
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(previewView, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(status)
+            addView(permissionButton)
+            addView(manualButton)
+            addView(automaticButton)
+            addView(closeButton)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(layout) { view, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            insets
+        }
+        setContentView(layout)
+        updateButtons()
+
+        orientationListener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                captureRotation = when (orientation) {
+                    in 45..134 -> Surface.ROTATION_270
+                    in 135..224 -> Surface.ROTATION_180
+                    in 225..314 -> Surface.ROTATION_90
+                    in 0..44, in 315..359 -> Surface.ROTATION_0
+                    else -> return
+                }
+                imageCapture?.targetRotation = captureRotation
+            }
+        }
+
+        previewView.previewStreamState.observe(this) { state ->
+            streaming = state == PreviewView.StreamState.STREAMING
+            if (streaming && !cameraError) {
+                showCount()
+            } else {
+                stopAutomatic()
+            }
+            updateButtons()
+        }
+
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            openCamera()
+        } else if (savedInstanceState == null) {
+            askForCamera()
+        } else {
+            permissionButton.isVisibleWhen(true)
+            status.setText(R.string.capture_permission_needed)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        orientationListener.enable()
+        updateButtons()
+    }
+
+    override fun onPause() {
+        foreground = false
+        orientationListener.disable()
+        stopAutomatic()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        val capture = imageCapture
+        val currentPreview = preview
+        if (capture != null && currentPreview != null) {
+            provider?.unbind(currentPreview, capture)
+        }
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(SESSION_ID, session.name)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun askForCamera() {
+        permissionButton.isEnabled = false
+        requestCamera.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun openCamera() {
+        status.setText(R.string.capture_opening)
+        val pendingProvider = ProcessCameraProvider.getInstance(this)
+        pendingProvider.addListener({
+            if (isFinishing || isDestroyed) return@addListener
+            try {
+                val cameraProvider = pendingProvider.get()
+                val cameraPreview = Preview.Builder().build()
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setTargetRotation(captureRotation)
+                    .build()
+                cameraPreview.setSurfaceProvider(previewView.surfaceProvider)
+                val camera = cameraProvider.bindToLifecycle(
+                    this, CameraSelector.DEFAULT_BACK_CAMERA, cameraPreview, capture
+                )
+                provider = cameraProvider
+                preview = cameraPreview
+                imageCapture = capture
+                camera.cameraInfo.cameraState.observe(this) { state ->
+                    cameraError = state.error != null
+                    if (cameraError) {
+                        stopAutomatic()
+                        status.setText(R.string.capture_camera_error)
+                    } else if (streaming) {
+                        showCount()
+                    } else {
+                        status.setText(R.string.capture_opening)
+                    }
+                    updateButtons()
+                }
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not open rear camera", error)
+                status.setText(R.string.capture_camera_error)
+            }
+        }, cameraCallbackExecutor)
+    }
+
+    private fun takePhoto() {
+        val capture = imageCapture ?: return
+        if (!foreground || !streaming || cameraError || saving) return
+
+        val pending = try {
+            if (!session.mkdirs() && !session.isDirectory) {
+                throw IOException("Could not create capture directory")
+            }
+            File.createTempFile("photo-", ".pending", session)
+        } catch (error: IOException) {
+            reportSaveFailure(error)
+            return
+        }
+
+        saving = true
+        updateButtons()
+        val destination = File(session, "${pending.nameWithoutExtension}.jpg")
+        capture.takePicture(
+            ImageCapture.OutputFileOptions.Builder(pending).build(),
+            cameraCallbackExecutor,
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    if (pending.length() == 0L || !pending.renameTo(destination)) {
+                        pending.delete()
+                        reportSaveFailure(IOException("Could not finalize JPEG"))
+                        return
+                    }
+                    savedCount++
+                    saving = false
+                    if (isFinishing || isDestroyed) return
+                    if (!cameraError) showCount()
+                    updateButtons()
+                    if (automatic && foreground) {
+                        handler.postDelayed(nextCapture, AUTOMATIC_INTERVAL_MS)
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    pending.delete()
+                    reportSaveFailure(exception)
+                }
+            }
+        )
+    }
+
+    private fun showCount() {
+        status.text = resources.getQuantityString(R.plurals.capture_count, savedCount, savedCount)
+    }
+
+    private fun reportSaveFailure(error: Exception) {
+        Log.e(TAG, "Could not save capture", error)
+        saving = false
+        stopAutomatic()
+        if (!isFinishing && !isDestroyed) {
+            val message = if (error is ImageCaptureException &&
+                error.imageCaptureError != ImageCapture.ERROR_FILE_IO
+            ) {
+                R.string.capture_photo_error
+            } else {
+                R.string.capture_save_error
+            }
+            status.setText(message)
+        }
+    }
+
+    private fun stopAutomatic() {
+        automatic = false
+        handler.removeCallbacks(nextCapture)
+        updateButtons()
+    }
+
+    private fun updateButtons() {
+        val ready = foreground && streaming && !cameraError && imageCapture != null
+        manualButton.isEnabled = ready && !saving && !automatic
+        automaticButton.isEnabled = automatic || (ready && !saving)
+        automaticButton.setText(
+            if (automatic) R.string.capture_stop_automatic else R.string.capture_start_automatic
+        )
+    }
+
+    private fun Button.isVisibleWhen(visible: Boolean) {
+        visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    private companion object {
+        const val TAG = "PlanoObraCapture"
+        const val SESSION_ID = "sessionId"
+        const val AUTOMATIC_INTERVAL_MS = 2_000L
+    }
+}
