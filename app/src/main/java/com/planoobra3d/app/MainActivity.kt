@@ -8,6 +8,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.view.Gravity
+import android.app.AlertDialog
+import java.io.File
 
 class MainActivity : Activity() {
 
@@ -44,9 +46,13 @@ class MainActivity : Activity() {
                         startActivity(Intent(this@MainActivity, CaptureActivity::class.java))
                         return@setOnClickListener
                     }
+                    if (name == "Mis proyectos") {
+                        showProjects()
+                        return@setOnClickListener
+                    }
                     Toast.makeText(
                         this@MainActivity,
-                        name,
+                        if (name == "Configuración") "Configuración aún no disponible" else "Reconstrucción 3D real aún no disponible",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -62,5 +68,23 @@ class MainActivity : Activity() {
         }
 
         setContentView(layout)
+    }
+    private fun showProjects() {
+        val projects = listOf("projects", "captures").flatMap { root ->
+            File(filesDir, root).listFiles()?.filter { it.isDirectory }
+                ?.map { root to it }.orEmpty()
+        }.sortedByDescending { it.second.lastModified() }
+        val labels = projects.map { (root, dir) ->
+            val count = dir.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
+            "$root / ${dir.name} — $count fotos"
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Proyectos locales")
+            .setPositiveButton("Cerrar", null)
+        if (labels.isEmpty()) dialog.setMessage("No hay proyectos guardados")
+        else dialog.setItems(labels.toTypedArray()) { _, index ->
+            AlertDialog.Builder(this).setTitle(projects[index].second.name)
+                .setMessage(labels[index]).setPositiveButton("Cerrar", null).show()
+        }
+        dialog.show()
     }
 }
