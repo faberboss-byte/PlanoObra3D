@@ -70,13 +70,9 @@ class MainActivity : Activity() {
         setContentView(layout)
     }
     private fun showProjects() {
-        val projects = listOf("projects", "captures").flatMap { root ->
-            File(filesDir, root).listFiles()?.filter { it.isDirectory }
-                ?.map { root to it }.orEmpty()
-        }.sortedByDescending { it.second.lastModified() }
+        val projects = LocalProjects.list(filesDir)
         val labels = projects.map { (root, dir) ->
-            val count = dir.listFiles()?.count { it.isFile && it.extension.equals("jpg", true) } ?: 0
-            "$root / ${dir.name} — $count fotos"
+            "$root / ${dir.name} — ${LocalProjects.photoCount(dir)} fotos"
         }
         val dialog = AlertDialog.Builder(this).setTitle("Proyectos locales")
             .setPositiveButton("Cerrar", null)
