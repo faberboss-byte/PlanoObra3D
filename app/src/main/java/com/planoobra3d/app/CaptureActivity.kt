@@ -223,8 +223,12 @@ class CaptureActivity : ComponentActivity() {
     }
 
     private fun takePhoto() {
-        val capture = imageCapture ?: return
-        if (!foreground || !streaming || cameraError || saving) return
+        val capture = imageCapture
+        if (capture == null || !foreground || !streaming || cameraError || saving) {
+            // Never leave automatic mode active without a pending capture.
+            if (automatic) stopAutomatic()
+            return
+        }
 
         val pending = try {
             if (!session.mkdirs() && !session.isDirectory) {
