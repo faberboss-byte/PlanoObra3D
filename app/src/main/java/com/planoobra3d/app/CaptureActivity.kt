@@ -68,13 +68,9 @@ class CaptureActivity : ComponentActivity() {
             if (automatic && foreground && !saving &&
                 SystemClock.elapsedRealtime() - lastSavedAt >= AUTOMATIC_INTERVAL_MS) {
                 val reference = referencePose
-                if (reference == null || poseChanged(reference, quaternion)) takePhoto()
+                if (reference == null || CaptureMotion.poseChanged(reference, quaternion)) takePhoto()
             }
         }
-    }
-    private fun poseChanged(a: FloatArray, b: FloatArray): Boolean {
-        val dot = kotlin.math.abs(a.indices.sumOf { (a[it] * b[it]).toDouble() })
-        return dot < 0.9914448614 // approximately 15 degrees
     }
     private val nextCapture = Runnable { takePhoto() }
     private val cameraCallbackExecutor by lazy { ContextCompat.getMainExecutor(this) }
