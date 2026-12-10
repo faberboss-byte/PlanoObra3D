@@ -58,10 +58,12 @@ class CaptureActivity : ComponentActivity() {
     private var latestPose: FloatArray? = null
     private var lastSavedAt = 0L
     private var translationPending = false
+    private var translationAvailable = false
     private val translationListener = object : SensorEventListener {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         override fun onSensorChanged(event: SensorEvent) {
             if (!automatic || !foreground) return
+            if (event.values.size < 3 || (0..2).any { !event.values[it].isFinite() }) return
             if (CaptureMotion.linearMotion(event.values)) translationPending = true
             if (translationPending && !saving && !CaptureMotion.linearMotion(event.values) &&
                 SystemClock.elapsedRealtime() - lastSavedAt >= AUTOMATIC_INTERVAL_MS) takePhoto()
@@ -194,9 +196,9 @@ class CaptureActivity : ComponentActivity() {
         val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         sensor?.let { sensorManager.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_UI) }
-        sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let {
+        translationAvailable = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let {
             sensorManager.registerListener(translationListener, it, SensorManager.SENSOR_DELAY_UI)
-        }
+        } ?: false
         updateButtons()
     }
 
@@ -206,6 +208,7 @@ class CaptureActivity : ComponentActivity() {
         sensorManager.unregisterListener(motionListener)
         sensorManager.unregisterListener(translationListener)
         latestPose = null
+        translationAvailable = false
         stopAutomatic()
         super.onPause()
     }
@@ -348,7 +351,7 @@ class CaptureActivity : ComponentActivity() {
     private fun updateButtons() {
         val ready = foreground && streaming && !cameraError && imageCapture != null
         manualButton.isEnabled = ready && !saving && !automatic
-        automaticButton.isEnabled = automatic || (ready && !saving && latestPose != null)
+        automaticButton.isEnabled = automatic || (ready && !saving && (latestPose != null || translationAvailable))
         automaticButton.setText(
             if (automatic) R.string.capture_stop_automatic else R.string.capture_start_automatic
         )
