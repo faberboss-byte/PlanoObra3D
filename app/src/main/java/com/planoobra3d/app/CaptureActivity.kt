@@ -2,7 +2,12 @@ package com.planoobra3d.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -48,6 +53,29 @@ class CaptureActivity : ComponentActivity() {
     private var captureRotation = Surface.ROTATION_0
 
     private val handler = Handler(Looper.getMainLooper())
+    private val sensorManager by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
+    private var referencePose: FloatArray? = null
+    private var latestPose: FloatArray? = null
+    private var lastSavedAt = 0L
+    private val motionListener = object : SensorEventListener {
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        override fun onSensorChanged(event: SensorEvent) {
+            val quaternion = FloatArray(4)
+            SensorManager.getQuaternionFromVector(quaternion, event.values)
+            val firstPose = latestPose == null
+            latestPose = quaternion
+            if (firstPose) updateButtons()
+            if (automatic && foreground && !saving &&
+                SystemClock.elapsedRealtime() - lastSavedAt >= AUTOMATIC_INTERVAL_MS) {
+                val reference = referencePose
+                if (reference == null || poseChanged(reference, quaternion)) takePhoto()
+            }
+        }
+    }
+    private fun poseChanged(a: FloatArray, b: FloatArray): Boolean {
+        val dot = kotlin.math.abs(a.indices.sumOf { (a[it] * b[it]).toDouble() })
+        return dot < 0.9914448614 // approximately 15 degrees
+    }
     private val nextCapture = Runnable { takePhoto() }
     private val cameraCallbackExecutor by lazy { ContextCompat.getMainExecutor(this) }
 
@@ -91,6 +119,7 @@ class CaptureActivity : ComponentActivity() {
                     stopAutomatic()
                 } else {
                     automatic = true
+                    referencePose = latestPose?.clone()
                     takePhoto()
                 }
             }
@@ -155,12 +184,17 @@ class CaptureActivity : ComponentActivity() {
         super.onResume()
         foreground = true
         orientationListener.enable()
+        val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        sensor?.let { sensorManager.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_UI) }
         updateButtons()
     }
 
     override fun onPause() {
         foreground = false
         orientationListener.disable()
+        sensorManager.unregisterListener(motionListener)
+        latestPose = null
         stopAutomatic()
         super.onPause()
     }
@@ -241,6 +275,7 @@ class CaptureActivity : ComponentActivity() {
         }
 
         saving = true
+        val capturedPose = latestPose?.clone()
         updateButtons()
         val destination = File(session, "${pending.nameWithoutExtension}.jpg")
         capture.takePicture(
@@ -254,13 +289,13 @@ class CaptureActivity : ComponentActivity() {
                         return
                     }
                     savedCount++
+                    referencePose = capturedPose
+                    lastSavedAt = SystemClock.elapsedRealtime()
                     saving = false
                     if (isFinishing || isDestroyed) return
                     if (!cameraError) showCount()
                     updateButtons()
-                    if (automatic && foreground) {
-                        handler.postDelayed(nextCapture, AUTOMATIC_INTERVAL_MS)
-                    }
+                    // Further automatic captures are triggered by rotation sensor events.
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -300,7 +335,7 @@ class CaptureActivity : ComponentActivity() {
     private fun updateButtons() {
         val ready = foreground && streaming && !cameraError && imageCapture != null
         manualButton.isEnabled = ready && !saving && !automatic
-        automaticButton.isEnabled = automatic || (ready && !saving)
+        automaticButton.isEnabled = automatic || (ready && !saving && latestPose != null)
         automaticButton.setText(
             if (automatic) R.string.capture_stop_automatic else R.string.capture_start_automatic
         )
