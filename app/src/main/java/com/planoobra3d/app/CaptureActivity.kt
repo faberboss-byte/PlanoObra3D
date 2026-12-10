@@ -59,13 +59,20 @@ class CaptureActivity : ComponentActivity() {
     private var lastSavedAt = 0L
     private var translationPending = false
     private var translationAvailable = false
+    private var quietSince = -1L
     private val translationListener = object : SensorEventListener {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         override fun onSensorChanged(event: SensorEvent) {
             if (!automatic || !foreground) return
             if (event.values.size < 3 || (0..2).any { !event.values[it].isFinite() }) return
-            if (CaptureMotion.linearMotion(event.values)) translationPending = true
-            if (translationPending && !saving && !CaptureMotion.linearMotion(event.values) &&
+            val now = SystemClock.elapsedRealtime()
+            if (CaptureMotion.linearMotion(event.values)) {
+                translationPending = true
+                quietSince = -1L
+                return
+            }
+            if (quietSince < 0L) quietSince = now
+            if (translationPending && !saving && now - quietSince >= 350L &&
                 SystemClock.elapsedRealtime() - lastSavedAt >= AUTOMATIC_INTERVAL_MS) takePhoto()
         }
     }
@@ -344,6 +351,7 @@ class CaptureActivity : ComponentActivity() {
     private fun stopAutomatic() {
         automatic = false
         translationPending = false
+        quietSince = -1L
         handler.removeCallbacks(nextCapture)
         updateButtons()
     }
