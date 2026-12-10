@@ -57,6 +57,16 @@ class CaptureActivity : ComponentActivity() {
     private var referencePose: FloatArray? = null
     private var latestPose: FloatArray? = null
     private var lastSavedAt = 0L
+    private var translationPending = false
+    private val translationListener = object : SensorEventListener {
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!automatic || !foreground) return
+            if (CaptureMotion.linearMotion(event.values)) translationPending = true
+            if (translationPending && !saving && !CaptureMotion.linearMotion(event.values) &&
+                SystemClock.elapsedRealtime() - lastSavedAt >= AUTOMATIC_INTERVAL_MS) takePhoto()
+        }
+    }
     private val motionListener = object : SensorEventListener {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         override fun onSensorChanged(event: SensorEvent) {
@@ -115,6 +125,7 @@ class CaptureActivity : ComponentActivity() {
                     stopAutomatic()
                 } else {
                     automatic = true
+                    translationPending = false
                     referencePose = latestPose?.clone()
                     takePhoto()
                 }
@@ -183,6 +194,9 @@ class CaptureActivity : ComponentActivity() {
         val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         sensor?.let { sensorManager.registerListener(motionListener, it, SensorManager.SENSOR_DELAY_UI) }
+        sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let {
+            sensorManager.registerListener(translationListener, it, SensorManager.SENSOR_DELAY_UI)
+        }
         updateButtons()
     }
 
@@ -190,6 +204,7 @@ class CaptureActivity : ComponentActivity() {
         foreground = false
         orientationListener.disable()
         sensorManager.unregisterListener(motionListener)
+        sensorManager.unregisterListener(translationListener)
         latestPose = null
         stopAutomatic()
         super.onPause()
@@ -270,6 +285,7 @@ class CaptureActivity : ComponentActivity() {
             return
         }
 
+        translationPending = false
         saving = true
         val capturedPose = latestPose?.clone()
         updateButtons()
@@ -324,6 +340,7 @@ class CaptureActivity : ComponentActivity() {
 
     private fun stopAutomatic() {
         automatic = false
+        translationPending = false
         handler.removeCallbacks(nextCapture)
         updateButtons()
     }
