@@ -24,4 +24,14 @@ class CaptureMotionTest {
         assertFalse(CaptureMotion.poseChanged(identity, FloatArray(4)))
         assertFalse(CaptureMotion.poseChanged(identity, floatArrayOf(Float.NaN, 0f, 0f, 0f)))
     }
+    @Test fun angularSettlingThresholdRejectsSmallJitter() {
+        assertFalse(CaptureMotion.poseChanged(identity, rotation(1.0), 0.9998476952))
+        assertTrue(CaptureMotion.poseChanged(identity, rotation(3.0), 0.9998476952))
+    }
+    @Test fun linearMotionRejectsNoiseAndInvalidSamples() {
+        assertFalse(CaptureMotion.linearMotion(floatArrayOf(0.1f, 0.2f, 0.1f)))
+        assertFalse(CaptureMotion.linearMotion(floatArrayOf(Float.NaN, 0f, 0f)))
+        assertFalse(CaptureMotion.linearMotion(floatArrayOf(1f, 0f)))
+        assertTrue(CaptureMotion.linearMotion(floatArrayOf(0.6f, 0.6f, 0f)))
+    }
 }
