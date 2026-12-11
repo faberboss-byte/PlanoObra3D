@@ -64,7 +64,10 @@ class CaptureActivity : ComponentActivity() {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         override fun onSensorChanged(event: SensorEvent) {
             if (!automatic || !foreground) return
-            if (event.values.size < 3 || (0..2).any { !event.values[it].isFinite() }) return
+            if (event.values.size < 3 || (0..2).any { !event.values[it].isFinite() }) {
+                quietSince = -1L
+                return
+            }
             val now = SystemClock.elapsedRealtime()
             if (CaptureMotion.linearMotion(event.values)) {
                 translationPending = true
@@ -79,8 +82,10 @@ class CaptureActivity : ComponentActivity() {
     private val motionListener = object : SensorEventListener {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         override fun onSensorChanged(event: SensorEvent) {
+            if (event.values.size < 3 || event.values.any { !it.isFinite() }) return
             val quaternion = FloatArray(4)
             SensorManager.getQuaternionFromVector(quaternion, event.values)
+            if (quaternion.any { !it.isFinite() }) return
             val firstPose = latestPose == null
             latestPose = quaternion
             if (firstPose) updateButtons()
