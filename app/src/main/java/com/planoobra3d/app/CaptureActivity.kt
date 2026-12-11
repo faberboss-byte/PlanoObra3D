@@ -107,7 +107,9 @@ class CaptureActivity : ComponentActivity() {
             }
         }
     }
-    private val nextCapture = Runnable { takePhoto() }
+    private val nextCapture = Runnable {
+        if (automatic && foreground && streaming && !cameraError && !saving) takePhoto()
+    }
     private val cameraCallbackExecutor by lazy { ContextCompat.getMainExecutor(this) }
 
     private val requestCamera = registerForActivityResult(
@@ -313,6 +315,7 @@ class CaptureActivity : ComponentActivity() {
             return
         }
 
+        handler.removeCallbacks(nextCapture)
         translationPending = false
         saving = true
         val capturedPose = latestPose?.clone()
@@ -335,7 +338,11 @@ class CaptureActivity : ComponentActivity() {
                     if (isFinishing || isDestroyed) return
                     if (!cameraError) showCount()
                     updateButtons()
-                    // Further automatic captures are triggered by rotation sensor events.
+                    // Sensors can trigger earlier; the timer guarantees progress without sensor events.
+                    if (automatic && foreground && streaming && !cameraError) {
+                        handler.removeCallbacks(nextCapture)
+                        handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)
+                    }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -377,7 +384,7 @@ class CaptureActivity : ComponentActivity() {
     private fun updateButtons() {
         val ready = foreground && streaming && !cameraError && imageCapture != null
         manualButton.isEnabled = ready && !saving && !automatic
-        automaticButton.isEnabled = automatic || (ready && !saving && (latestPose != null || translationAvailable))
+        automaticButton.isEnabled = automatic || (ready && !saving)
         automaticButton.setText(
             if (automatic) R.string.capture_stop_automatic else R.string.capture_start_automatic
         )
@@ -391,5 +398,6 @@ class CaptureActivity : ComponentActivity() {
         const val TAG = "PlanoObraCapture"
         const val SESSION_ID = "sessionId"
         const val AUTOMATIC_INTERVAL_MS = 2_000L
+        const val FALLBACK_INTERVAL_MS = 5_000L
     }
 }
