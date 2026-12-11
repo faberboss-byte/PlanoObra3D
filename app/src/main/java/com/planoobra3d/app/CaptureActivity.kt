@@ -60,6 +60,10 @@ class CaptureActivity : ComponentActivity() {
     private var translationPending = false
     private var translationAvailable = false
     private var quietSince = -1L
+    private var angularQuietSince = -1L
+    private var angularAnchor: FloatArray? = null
+    private fun angularReady(now: Long): Boolean = latestPose == null ||
+        (angularQuietSince >= 0L && now - angularQuietSince >= 350L)
     private val translationListener = object : SensorEventListener {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         override fun onSensorChanged(event: SensorEvent) {
@@ -75,7 +79,7 @@ class CaptureActivity : ComponentActivity() {
                 return
             }
             if (quietSince < 0L) quietSince = now
-            if (translationPending && !saving && now - quietSince >= 350L &&
+            if (translationPending && !saving && angularReady(now) && now - quietSince >= 350L &&
                 SystemClock.elapsedRealtime() - lastSavedAt >= AUTOMATIC_INTERVAL_MS) takePhoto()
         }
     }
@@ -86,10 +90,17 @@ class CaptureActivity : ComponentActivity() {
             val quaternion = FloatArray(4)
             SensorManager.getQuaternionFromVector(quaternion, event.values)
             if (quaternion.any { !it.isFinite() }) return
+            val now = SystemClock.elapsedRealtime()
+            val anchor = angularAnchor
+            if (anchor == null || CaptureMotion.poseChanged(anchor, quaternion, 0.9998476952)) {
+                angularAnchor = quaternion.clone()
+                angularQuietSince = now
+            }
             val firstPose = latestPose == null
             latestPose = quaternion
             if (firstPose) updateButtons()
-            if (automatic && foreground && !saving &&
+            if (automatic && foreground && !saving && angularReady(now) &&
+                (!translationAvailable || (quietSince >= 0L && now - quietSince >= 350L)) &&
                 SystemClock.elapsedRealtime() - lastSavedAt >= AUTOMATIC_INTERVAL_MS) {
                 val reference = referencePose
                 if (reference == null || CaptureMotion.poseChanged(reference, quaternion)) takePhoto()
@@ -220,6 +231,8 @@ class CaptureActivity : ComponentActivity() {
         sensorManager.unregisterListener(motionListener)
         sensorManager.unregisterListener(translationListener)
         latestPose = null
+        angularAnchor = null
+        angularQuietSince = -1L
         translationAvailable = false
         stopAutomatic()
         super.onPause()
