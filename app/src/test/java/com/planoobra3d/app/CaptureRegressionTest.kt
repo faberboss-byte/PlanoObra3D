@@ -46,9 +46,12 @@ class CaptureRegressionTest {
         assertTrue(camera.contains("handler.removeCallbacks(nextCapture)"))
     }
 
-    @Test fun closedCameraRetriesButOtherErrorsStop() {
+    @Test fun transientCameraErrorsRetryWithBoundButFileErrorsStop() {
         val callback = source.substringAfter("override fun onError").substringBefore("private fun showCount()")
-        assertTrue(callback.contains("ImageCapture.ERROR_CAMERA_CLOSED && automatic && foreground"))
+        assertTrue(callback.contains("automatic && foreground && !isFinishing && !isDestroyed"))
+        assertTrue(callback.contains("exception.imageCaptureError != ImageCapture.ERROR_FILE_IO"))
+        assertTrue(callback.contains("++consecutiveCaptureErrors <= 3"))
+        assertTrue(source.substringAfter("override fun onImageSaved").substringBefore("override fun onError").contains("consecutiveCaptureErrors = 0"))
         assertTrue(callback.contains("saving = false"))
         assertTrue(callback.contains("armFallback()"))
         assertTrue(callback.contains("reportSaveFailure(exception)"))
