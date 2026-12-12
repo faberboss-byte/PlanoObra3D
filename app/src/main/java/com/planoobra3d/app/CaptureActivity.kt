@@ -50,6 +50,7 @@ class CaptureActivity : ComponentActivity() {
     private var automatic = false
     private var saving = false
     private var savedCount = 0
+    private var consecutiveCaptureErrors = 0
     private var captureRotation = Surface.ROTATION_0
 
     private val handler = Handler(Looper.getMainLooper())
@@ -159,6 +160,7 @@ class CaptureActivity : ComponentActivity() {
                     stopAutomatic()
                 } else {
                     automatic = true
+                    consecutiveCaptureErrors = 0
                     translationPending = false
                     referencePose = latestPose?.clone()
                     takePhoto()
@@ -340,6 +342,7 @@ class CaptureActivity : ComponentActivity() {
                         reportSaveFailure(IOException("Could not finalize JPEG"))
                         return
                     }
+                    consecutiveCaptureErrors = 0
                     savedCount++
                     referencePose = capturedPose
                     lastSavedAt = SystemClock.elapsedRealtime()
@@ -353,8 +356,13 @@ class CaptureActivity : ComponentActivity() {
 
                 override fun onError(exception: ImageCaptureException) {
                     pending.delete()
-                    if (exception.imageCaptureError == ImageCapture.ERROR_CAMERA_CLOSED && automatic && foreground) {
+                    if (automatic && foreground && !isFinishing && !isDestroyed &&
+                        exception.imageCaptureError != ImageCapture.ERROR_FILE_IO &&
+                        ++consecutiveCaptureErrors <= 3) {
+                        Log.w(TAG, "Retrying automatic capture", exception)
                         saving = false
+                        lastSavedAt = SystemClock.elapsedRealtime()
+                        status.setText(R.string.capture_photo_error)
                         updateButtons()
                         armFallback()
                     } else {
