@@ -110,6 +110,13 @@ class CaptureActivity : ComponentActivity() {
     private val nextCapture = Runnable {
         if (automatic && foreground && streaming && !cameraError && !saving) takePhoto()
     }
+    private fun armFallback() {
+        handler.removeCallbacks(nextCapture)
+        if (automatic && foreground && streaming && !cameraError && !saving) {
+            handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)
+        }
+    }
+
     private val cameraCallbackExecutor by lazy { ContextCompat.getMainExecutor(this) }
 
     private val requestCamera = registerForActivityResult(
@@ -198,8 +205,9 @@ class CaptureActivity : ComponentActivity() {
             streaming = state == PreviewView.StreamState.STREAMING
             if (streaming && !cameraError) {
                 showCount()
+                armFallback()
             } else {
-                stopAutomatic()
+                handler.removeCallbacks(nextCapture)
             }
             updateButtons()
         }
@@ -281,10 +289,11 @@ class CaptureActivity : ComponentActivity() {
                 camera.cameraInfo.cameraState.observe(this) { state ->
                     cameraError = state.error != null
                     if (cameraError) {
-                        stopAutomatic()
+                        handler.removeCallbacks(nextCapture)
                         status.setText(R.string.capture_camera_error)
                     } else if (streaming) {
                         showCount()
+                        armFallback()
                     } else {
                         status.setText(R.string.capture_opening)
                     }
@@ -300,8 +309,8 @@ class CaptureActivity : ComponentActivity() {
     private fun takePhoto() {
         val capture = imageCapture
         if (capture == null || !foreground || !streaming || cameraError || saving) {
-            // Never leave automatic mode active without a pending capture.
-            if (automatic) stopAutomatic()
+            // A transient preview interruption must not cancel the scan.
+            // Stream/camera observers rearm when the camera becomes ready.
             return
         }
 
@@ -339,15 +348,18 @@ class CaptureActivity : ComponentActivity() {
                     if (!cameraError) showCount()
                     updateButtons()
                     // Sensors can trigger earlier; the timer guarantees progress without sensor events.
-                    if (automatic && foreground && streaming && !cameraError) {
-                        handler.removeCallbacks(nextCapture)
-                        handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)
-                    }
+                    armFallback()
                 }
 
                 override fun onError(exception: ImageCaptureException) {
                     pending.delete()
-                    reportSaveFailure(exception)
+                    if (exception.imageCaptureError == ImageCapture.ERROR_CAMERA_CLOSED && automatic && foreground) {
+                        saving = false
+                        updateButtons()
+                        armFallback()
+                    } else {
+                        reportSaveFailure(exception)
+                    }
                 }
             }
         )
