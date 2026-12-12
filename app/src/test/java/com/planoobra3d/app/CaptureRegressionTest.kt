@@ -26,9 +26,34 @@ class CaptureRegressionTest {
         assertTrue(stop.contains("handler.removeCallbacks(nextCapture)"))
     }
 
-    @Test fun unavailableCameraDoesNotLeaveAutomaticModeRunning() {
+    @Test fun unavailableCameraPausesWithoutCancellingScan() {
         val guard = source.substringAfter("private fun takePhoto()").substringBefore("val pending =")
-        assertTrue(guard.contains("if (automatic) stopAutomatic()"))
+        assertTrue(guard.contains("!streaming || cameraError || saving"))
+        assertTrue(guard.contains("return"))
+        assertTrue(!guard.contains("stopAutomatic()"))
+    }
+
+    @Test fun fallbackRearmsOnlyWhenReady() {
+        val arm = source.substringAfter("private fun armFallback()").substringBefore("private val cameraCallbackExecutor")
+        assertTrue(arm.contains("automatic && foreground && streaming && !cameraError && !saving"))
+        assertTrue(arm.indexOf("handler.removeCallbacks(nextCapture)") >= 0)
+        assertTrue(arm.indexOf("handler.removeCallbacks(nextCapture)") < arm.indexOf("handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)"))
+        val preview = source.substringAfter("previewView.previewStreamState.observe(this)").substringBefore("if (checkSelfPermission")
+        assertTrue(preview.contains("armFallback()"))
+        assertTrue(preview.contains("handler.removeCallbacks(nextCapture)"))
+        val camera = source.substringAfter("camera.cameraInfo.cameraState.observe(this)").substringBefore("private fun takePhoto()")
+        assertTrue(camera.contains("armFallback()"))
+        assertTrue(camera.contains("handler.removeCallbacks(nextCapture)"))
+    }
+
+    @Test fun closedCameraRetriesButOtherErrorsStop() {
+        val callback = source.substringAfter("override fun onError").substringBefore("private fun showCount()")
+        assertTrue(callback.contains("ImageCapture.ERROR_CAMERA_CLOSED && automatic && foreground"))
+        assertTrue(callback.contains("saving = false"))
+        assertTrue(callback.contains("armFallback()"))
+        assertTrue(callback.contains("reportSaveFailure(exception)"))
+        val failure = source.substringAfter("private fun reportSaveFailure").substringBefore("private fun stopAutomatic()")
+        assertTrue(failure.contains("stopAutomatic()"))
     }
 
     @Test fun jpegIsFinalizedBeforeCounting() {
