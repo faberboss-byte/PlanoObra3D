@@ -332,6 +332,7 @@ class CaptureActivity : ComponentActivity() {
         val capturedPose = latestPose?.clone()
         updateButtons()
         val destination = File(session, "${pending.nameWithoutExtension}.jpg")
+        try {
         capture.takePicture(
             ImageCapture.OutputFileOptions.Builder(pending).build(),
             cameraCallbackExecutor,
@@ -371,6 +372,10 @@ class CaptureActivity : ComponentActivity() {
                 }
             }
         )
+        } catch (error: RuntimeException) {
+            pending.delete()
+            reportSaveFailure(error)
+        }
     }
 
     private fun showCount() {
