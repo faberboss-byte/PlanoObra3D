@@ -174,6 +174,8 @@ class CaptureActivity : ComponentActivity() {
                     translationPending = false
                     referencePose = latestPose?.clone()
                     takePhoto()
+                    armFallback()
+                    updateButtons()
                 }
             }
         }
