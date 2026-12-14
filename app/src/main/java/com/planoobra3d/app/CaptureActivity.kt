@@ -111,11 +111,14 @@ class CaptureActivity : ComponentActivity() {
         }
     }
     private val nextCapture = Runnable {
-        if (automatic && foreground && streaming && !cameraError && !saving) takePhoto()
+        if (automatic && foreground && !saving) {
+            if (streaming && !cameraError && imageCapture != null) takePhoto()
+            if (!saving) armFallback()
+        }
     }
     private fun armFallback() {
         handler.removeCallbacks(nextCapture)
-        if (automatic && foreground && streaming && !cameraError && !saving) {
+        if (automatic && foreground && !saving) {
             handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)
         }
     }
@@ -211,7 +214,7 @@ class CaptureActivity : ComponentActivity() {
                 showCount()
                 armFallback()
             } else {
-                handler.removeCallbacks(nextCapture)
+                armFallback()
             }
             updateButtons()
         }
@@ -257,6 +260,7 @@ class CaptureActivity : ComponentActivity() {
         captureGeneration++
         val capture = imageCapture
         val currentPreview = preview
+        imageCapture = null
         if (capture != null && currentPreview != null) {
             provider?.unbind(currentPreview, capture)
         }
@@ -293,9 +297,10 @@ class CaptureActivity : ComponentActivity() {
                 preview = cameraPreview
                 imageCapture = capture
                 camera.cameraInfo.cameraState.observe(this) { state ->
+                    if (imageCapture !== capture) return@observe
                     cameraError = state.error != null
                     if (cameraError) {
-                        handler.removeCallbacks(nextCapture)
+                        armFallback()
                         status.setText(R.string.capture_camera_error)
                     } else if (streaming) {
                         showCount()
