@@ -112,7 +112,12 @@ class CaptureActivity : ComponentActivity() {
     }
     private val nextCapture = Runnable {
         if (automatic && foreground && !saving) {
-            if (streaming && !cameraError && imageCapture != null) takePhoto()
+            if (streaming && !cameraError && imageCapture != null) {
+                takePhoto()
+            } else if (++consecutiveCaptureErrors > 3) {
+                stopAutomatic()
+                status.setText(R.string.capture_camera_error)
+            }
             if (!saving) armFallback()
         }
     }
@@ -359,6 +364,7 @@ class CaptureActivity : ComponentActivity() {
                         preview = null
                         updateButtons()
                         openCamera()
+                        armFallback()
                     }
                 }
             }
