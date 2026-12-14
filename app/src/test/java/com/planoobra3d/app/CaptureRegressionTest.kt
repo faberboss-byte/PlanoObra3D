@@ -33,17 +33,21 @@ class CaptureRegressionTest {
         assertTrue(!guard.contains("stopAutomatic()"))
     }
 
-    @Test fun fallbackRearmsOnlyWhenReady() {
+    @Test fun fallbackKeepsPollingDuringPreviewInterruption() {
         val arm = source.substringAfter("private fun armFallback()").substringBefore("private val cameraCallbackExecutor")
-        assertTrue(arm.contains("automatic && foreground && streaming && !cameraError && !saving"))
+        assertTrue(arm.contains("automatic && foreground && !saving"))
         assertTrue(arm.indexOf("handler.removeCallbacks(nextCapture)") >= 0)
         assertTrue(arm.indexOf("handler.removeCallbacks(nextCapture)") < arm.indexOf("handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)"))
         val preview = source.substringAfter("previewView.previewStreamState.observe(this)").substringBefore("if (checkSelfPermission")
         assertTrue(preview.contains("armFallback()"))
-        assertTrue(preview.contains("handler.removeCallbacks(nextCapture)"))
+        assertTrue(!preview.contains("handler.removeCallbacks(nextCapture)"))
+        val tick = source.substringAfter("private val nextCapture = Runnable").substringBefore("private fun armFallback()")
+        assertTrue(tick.contains("if (streaming && !cameraError && imageCapture != null) takePhoto()"))
+        assertTrue(tick.contains("if (!saving) armFallback()"))
         val camera = source.substringAfter("camera.cameraInfo.cameraState.observe(this)").substringBefore("private fun takePhoto()")
         assertTrue(camera.contains("armFallback()"))
-        assertTrue(camera.contains("handler.removeCallbacks(nextCapture)"))
+        assertTrue(camera.contains("if (imageCapture !== capture) return@observe"))
+        assertTrue(!camera.contains("handler.removeCallbacks(nextCapture)"))
     }
 
     @Test fun transientCameraErrorsRetryWithBoundButFileErrorsStop() {
