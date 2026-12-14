@@ -49,6 +49,8 @@ class CaptureActivity : ComponentActivity() {
     private var cameraError = false
     private var automatic = false
     private var saving = false
+    private var captureGeneration = 0L
+    private var captureTimeout: Runnable? = null
     private var savedCount = 0
     private var consecutiveCaptureErrors = 0
     private var captureRotation = Surface.ROTATION_0
@@ -251,6 +253,8 @@ class CaptureActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        captureTimeout?.let { handler.removeCallbacks(it) }
+        captureGeneration++
         val capture = imageCapture
         val currentPreview = preview
         if (capture != null && currentPreview != null) {
@@ -332,12 +336,39 @@ class CaptureActivity : ComponentActivity() {
         val capturedPose = latestPose?.clone()
         updateButtons()
         val destination = File(session, "${pending.nameWithoutExtension}.jpg")
+        val generation = ++captureGeneration
+        val timeout = Runnable {
+            if (generation == captureGeneration && saving) {
+                captureGeneration++
+                captureTimeout = null
+                saving = false
+                pending.delete()
+                if (!isFinishing && !isDestroyed) {
+                    if (++consecutiveCaptureErrors > 3) {
+                        reportSaveFailure(IOException("Camera capture timed out repeatedly"))
+                    } else {
+                        streaming = false
+                        imageCapture = null
+                        val oldPreview = preview
+                        if (oldPreview != null) provider?.unbind(oldPreview, capture)
+                        preview = null
+                        updateButtons()
+                        openCamera()
+                    }
+                }
+            }
+        }
+        captureTimeout = timeout
+        handler.postDelayed(timeout, 15_000L)
         try {
         capture.takePicture(
             ImageCapture.OutputFileOptions.Builder(pending).build(),
             cameraCallbackExecutor,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    if (generation != captureGeneration) { pending.delete(); return }
+                    handler.removeCallbacks(timeout)
+                    captureTimeout = null
                     if (pending.length() == 0L || !pending.renameTo(destination)) {
                         pending.delete()
                         reportSaveFailure(IOException("Could not finalize JPEG"))
@@ -356,6 +387,9 @@ class CaptureActivity : ComponentActivity() {
                 }
 
                 override fun onError(exception: ImageCaptureException) {
+                    if (generation != captureGeneration) { pending.delete(); return }
+                    handler.removeCallbacks(timeout)
+                    captureTimeout = null
                     pending.delete()
                     if (automatic && foreground && !isFinishing && !isDestroyed &&
                         exception.imageCaptureError != ImageCapture.ERROR_FILE_IO &&
@@ -373,6 +407,9 @@ class CaptureActivity : ComponentActivity() {
             }
         )
         } catch (error: RuntimeException) {
+            handler.removeCallbacks(timeout)
+            captureTimeout = null
+            captureGeneration++
             pending.delete()
             reportSaveFailure(error)
         }
