@@ -110,7 +110,9 @@ class CaptureActivity : ComponentActivity() {
             }
         }
     }
+    private var fallbackArmed = false
     private val nextCapture = Runnable {
+        fallbackArmed = false
         if (automatic && foreground && !saving) {
             if (streaming && !cameraError && imageCapture != null) {
                 takePhoto()
@@ -122,8 +124,8 @@ class CaptureActivity : ComponentActivity() {
         }
     }
     private fun armFallback() {
-        handler.removeCallbacks(nextCapture)
-        if (automatic && foreground && !saving) {
+        if (!fallbackArmed && automatic && foreground && !saving) {
+            fallbackArmed = true
             handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)
         }
     }
@@ -343,6 +345,7 @@ class CaptureActivity : ComponentActivity() {
         }
 
         handler.removeCallbacks(nextCapture)
+        fallbackArmed = false
         translationPending = false
         saving = true
         val capturedPose = latestPose?.clone()
@@ -453,6 +456,7 @@ class CaptureActivity : ComponentActivity() {
         translationPending = false
         quietSince = -1L
         handler.removeCallbacks(nextCapture)
+        fallbackArmed = false
         updateButtons()
     }
 
