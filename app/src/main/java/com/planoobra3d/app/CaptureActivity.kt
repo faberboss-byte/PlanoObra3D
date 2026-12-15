@@ -114,11 +114,10 @@ class CaptureActivity : ComponentActivity() {
     private val nextCapture = Runnable {
         fallbackArmed = false
         if (automatic && foreground && !saving) {
-            if (streaming && !cameraError && imageCapture != null) {
+            if (!cameraError && imageCapture != null) {
                 takePhoto()
-            } else if (++consecutiveCaptureErrors > 3) {
-                stopAutomatic()
-                status.setText(R.string.capture_camera_error)
+            } else if (++consecutiveCaptureErrors % 3 == 0) {
+                recoverCamera()
             }
             if (!saving) armFallback()
         }
@@ -286,10 +285,27 @@ class CaptureActivity : ComponentActivity() {
         requestCamera.launch(Manifest.permission.CAMERA)
     }
 
+    private fun recoverCamera() {
+        if (!foreground || saving || isFinishing || isDestroyed || openingCamera) return
+        val oldCapture = imageCapture
+        val oldPreview = preview
+        imageCapture = null
+        preview = null
+        streaming = false
+        cameraError = false
+        if (oldCapture != null && oldPreview != null) provider?.unbind(oldPreview, oldCapture)
+        updateButtons()
+        openCamera()
+    }
+
+    private var openingCamera = false
     private fun openCamera() {
+        if (openingCamera) return
+        openingCamera = true
         status.setText(R.string.capture_opening)
         val pendingProvider = ProcessCameraProvider.getInstance(this)
         pendingProvider.addListener({
+            openingCamera = false
             if (isFinishing || isDestroyed) return@addListener
             try {
                 val cameraProvider = pendingProvider.get()
@@ -328,7 +344,7 @@ class CaptureActivity : ComponentActivity() {
 
     private fun takePhoto() {
         val capture = imageCapture
-        if (capture == null || !foreground || !streaming || cameraError || saving) {
+        if (capture == null || !foreground || (!streaming && !automatic) || cameraError || saving) {
             // A transient preview interruption must not cancel the scan.
             // Stream/camera observers rearm when the camera becomes ready.
             return
@@ -359,9 +375,10 @@ class CaptureActivity : ComponentActivity() {
                 saving = false
                 pending.delete()
                 if (!isFinishing && !isDestroyed) {
-                    if (++consecutiveCaptureErrors > 3) {
-                        reportSaveFailure(IOException("Camera capture timed out repeatedly"))
+                    if (!automatic || !foreground) {
+                        reportSaveFailure(IOException("Camera capture timed out"))
                     } else {
+                        consecutiveCaptureErrors++
                         streaming = false
                         imageCapture = null
                         val oldPreview = preview
@@ -408,13 +425,13 @@ class CaptureActivity : ComponentActivity() {
                     captureTimeout = null
                     pending.delete()
                     if (automatic && foreground && !isFinishing && !isDestroyed &&
-                        exception.imageCaptureError != ImageCapture.ERROR_FILE_IO &&
-                        ++consecutiveCaptureErrors <= 3) {
+                        exception.imageCaptureError != ImageCapture.ERROR_FILE_IO) {
                         Log.w(TAG, "Retrying automatic capture", exception)
                         saving = false
                         lastSavedAt = SystemClock.elapsedRealtime()
                         status.setText(R.string.capture_photo_error)
                         updateButtons()
+                        if (++consecutiveCaptureErrors % 3 == 0) recoverCamera()
                         armFallback()
                     } else {
                         reportSaveFailure(exception)
