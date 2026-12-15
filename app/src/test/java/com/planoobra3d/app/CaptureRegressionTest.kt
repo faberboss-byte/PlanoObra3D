@@ -28,7 +28,7 @@ class CaptureRegressionTest {
 
     @Test fun unavailableCameraPausesWithoutCancellingScan() {
         val guard = source.substringAfter("private fun takePhoto()").substringBefore("val pending =")
-        assertTrue(guard.contains("!streaming || cameraError || saving"))
+        assertTrue(guard.contains("(!streaming && !automatic) || cameraError || saving"))
         assertTrue(guard.contains("return"))
         assertTrue(!guard.contains("stopAutomatic()"))
     }
@@ -44,12 +44,12 @@ class CaptureRegressionTest {
         assertTrue(preview.contains("armFallback()"))
         assertTrue(!preview.contains("handler.removeCallbacks(nextCapture)"))
         val tick = source.substringAfter("private val nextCapture = Runnable").substringBefore("private fun armFallback()")
-        assertTrue(tick.contains("if (streaming && !cameraError && imageCapture != null)"))
+        assertTrue(tick.contains("if (!cameraError && imageCapture != null)"))
         assertTrue(tick.contains("fallbackArmed = false"))
         assertTrue(tick.contains("takePhoto()"))
-        assertTrue(tick.contains("else if (++consecutiveCaptureErrors > 3)"))
-        assertTrue(tick.contains("stopAutomatic()"))
-        assertTrue(tick.contains("status.setText(R.string.capture_camera_error)"))
+        assertTrue(tick.contains("else if (++consecutiveCaptureErrors % 3 == 0)"))
+        assertTrue(!tick.contains("stopAutomatic()"))
+        assertTrue(tick.contains("recoverCamera()"))
         val timeout = source.substringAfter("val timeout = Runnable").substringBefore("captureTimeout = timeout")
         assertTrue(timeout.indexOf("openCamera()") >= 0)
         assertTrue(timeout.indexOf("armFallback()") > timeout.indexOf("openCamera()"))
@@ -60,13 +60,14 @@ class CaptureRegressionTest {
         assertTrue(!camera.contains("handler.removeCallbacks(nextCapture)"))
     }
 
-    @Test fun transientCameraErrorsRetryWithBoundButFileErrorsStop() {
+    @Test fun transientCameraErrorsRecoverPeriodicallyButFileErrorsStop() {
         val callback = source.substringAfter("override fun onError").substringBefore("private fun showCount()")
         assertTrue(callback.contains("automatic && foreground && !isFinishing && !isDestroyed"))
         assertTrue(callback.contains("exception.imageCaptureError != ImageCapture.ERROR_FILE_IO"))
-        assertTrue(callback.contains("++consecutiveCaptureErrors <= 3"))
+        assertTrue(callback.contains("++consecutiveCaptureErrors % 3 == 0"))
         assertTrue(source.substringAfter("override fun onImageSaved").substringBefore("override fun onError").contains("consecutiveCaptureErrors = 0"))
         assertTrue(callback.contains("saving = false"))
+        assertTrue(callback.contains("recoverCamera()"))
         assertTrue(callback.contains("armFallback()"))
         assertTrue(callback.contains("reportSaveFailure(exception)"))
         val failure = source.substringAfter("private fun reportSaveFailure").substringBefore("private fun stopAutomatic()")
