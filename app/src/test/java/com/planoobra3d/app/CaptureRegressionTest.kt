@@ -36,13 +36,16 @@ class CaptureRegressionTest {
     @Test fun fallbackKeepsPollingDuringPreviewInterruption() {
         val arm = source.substringAfter("private fun armFallback()").substringBefore("private val cameraCallbackExecutor")
         assertTrue(arm.contains("automatic && foreground && !saving"))
-        assertTrue(arm.indexOf("handler.removeCallbacks(nextCapture)") >= 0)
-        assertTrue(arm.indexOf("handler.removeCallbacks(nextCapture)") < arm.indexOf("handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)"))
+        // Repeated camera state notifications must not postpone an already armed tick.
+        assertTrue(arm.contains("!fallbackArmed && automatic && foreground && !saving"))
+        assertTrue(!arm.contains("handler.removeCallbacks(nextCapture)"))
+        assertTrue(arm.indexOf("fallbackArmed = true") in 0 until arm.indexOf("handler.postDelayed(nextCapture, FALLBACK_INTERVAL_MS)"))
         val preview = source.substringAfter("previewView.previewStreamState.observe(this)").substringBefore("if (checkSelfPermission")
         assertTrue(preview.contains("armFallback()"))
         assertTrue(!preview.contains("handler.removeCallbacks(nextCapture)"))
         val tick = source.substringAfter("private val nextCapture = Runnable").substringBefore("private fun armFallback()")
         assertTrue(tick.contains("if (streaming && !cameraError && imageCapture != null)"))
+        assertTrue(tick.contains("fallbackArmed = false"))
         assertTrue(tick.contains("takePhoto()"))
         assertTrue(tick.contains("else if (++consecutiveCaptureErrors > 3)"))
         assertTrue(tick.contains("stopAutomatic()"))
