@@ -51,6 +51,7 @@ class CaptureActivity : ComponentActivity() {
     private var saving = false
     private var captureGeneration = 0L
     private var captureTimeout: Runnable? = null
+    private var activePending: File? = null
     private var savedCount = 0
     private var consecutiveCaptureErrors = 0
     private var captureRotation = Surface.ROTATION_0
@@ -266,6 +267,8 @@ class CaptureActivity : ComponentActivity() {
     override fun onDestroy() {
         captureTimeout?.let { handler.removeCallbacks(it) }
         captureGeneration++
+        activePending?.delete()
+        activePending = null
         val capture = imageCapture
         val currentPreview = preview
         imageCapture = null
@@ -360,6 +363,7 @@ class CaptureActivity : ComponentActivity() {
             return
         }
 
+        activePending = pending
         handler.removeCallbacks(nextCapture)
         fallbackArmed = false
         translationPending = false
@@ -372,6 +376,7 @@ class CaptureActivity : ComponentActivity() {
             if (generation == captureGeneration && saving) {
                 captureGeneration++
                 captureTimeout = null
+                activePending = null
                 saving = false
                 pending.delete()
                 if (!isFinishing && !isDestroyed) {
@@ -402,6 +407,7 @@ class CaptureActivity : ComponentActivity() {
                     if (generation != captureGeneration) { pending.delete(); return }
                     handler.removeCallbacks(timeout)
                     captureTimeout = null
+                    activePending = null
                     if (pending.length() == 0L || !pending.renameTo(destination)) {
                         pending.delete()
                         reportSaveFailure(IOException("Could not finalize JPEG"))
@@ -423,6 +429,7 @@ class CaptureActivity : ComponentActivity() {
                     if (generation != captureGeneration) { pending.delete(); return }
                     handler.removeCallbacks(timeout)
                     captureTimeout = null
+                    activePending = null
                     pending.delete()
                     if (automatic && foreground && !isFinishing && !isDestroyed &&
                         exception.imageCaptureError != ImageCapture.ERROR_FILE_IO) {
@@ -442,6 +449,7 @@ class CaptureActivity : ComponentActivity() {
         } catch (error: RuntimeException) {
             handler.removeCallbacks(timeout)
             captureTimeout = null
+            activePending = null
             captureGeneration++
             pending.delete()
             if (automatic && foreground && !isFinishing && !isDestroyed) {
