@@ -444,7 +444,17 @@ class CaptureActivity : ComponentActivity() {
             captureTimeout = null
             captureGeneration++
             pending.delete()
-            reportSaveFailure(error)
+            if (automatic && foreground && !isFinishing && !isDestroyed) {
+                Log.w(TAG, "Retrying synchronous capture failure", error)
+                saving = false
+                lastSavedAt = SystemClock.elapsedRealtime()
+                status.setText(R.string.capture_photo_error)
+                updateButtons()
+                if (++consecutiveCaptureErrors % 3 == 0) recoverCamera()
+                armFallback()
+            } else {
+                reportSaveFailure(error)
+            }
         }
     }
 
