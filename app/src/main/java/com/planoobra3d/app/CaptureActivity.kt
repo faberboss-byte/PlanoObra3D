@@ -36,6 +36,7 @@ class CaptureActivity : ComponentActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var status: TextView
+    private lateinit var countView: TextView
     private lateinit var manualButton: Button
     private lateinit var automaticButton: Button
     private lateinit var permissionButton: Button
@@ -157,6 +158,10 @@ class CaptureActivity : ComponentActivity() {
             accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE
             setText(R.string.capture_opening)
         }
+        countView = TextView(this).apply {
+            accessibilityLiveRegion = TextView.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        showCount()
         permissionButton = Button(this).apply {
             setText(R.string.capture_grant_permission)
             isVisibleWhen(false)
@@ -189,6 +194,7 @@ class CaptureActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             addView(previewView, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(status)
+            addView(countView)
             addView(permissionButton)
             addView(manualButton)
             addView(automaticButton)
@@ -220,6 +226,7 @@ class CaptureActivity : ComponentActivity() {
         previewView.previewStreamState.observe(this) { state ->
             streaming = state == PreviewView.StreamState.STREAMING
             if (streaming && !cameraError) {
+                status.text = ""
                 showCount()
                 armFallback()
             } else {
@@ -331,6 +338,7 @@ class CaptureActivity : ComponentActivity() {
                         armFallback()
                         status.setText(R.string.capture_camera_error)
                     } else if (streaming) {
+                        status.text = ""
                         showCount()
                         armFallback()
                     } else {
@@ -419,7 +427,7 @@ class CaptureActivity : ComponentActivity() {
                     lastSavedAt = SystemClock.elapsedRealtime()
                     saving = false
                     if (isFinishing || isDestroyed) return
-                    if (!cameraError) showCount()
+                    showCount()
                     updateButtons()
                     // Sensors can trigger earlier; the timer guarantees progress without sensor events.
                     armFallback()
@@ -467,7 +475,7 @@ class CaptureActivity : ComponentActivity() {
     }
 
     private fun showCount() {
-        status.text = resources.getQuantityString(R.plurals.capture_count, savedCount, savedCount)
+        countView.text = resources.getQuantityString(R.plurals.capture_count, savedCount, savedCount)
     }
 
     private fun reportSaveFailure(error: Exception) {
