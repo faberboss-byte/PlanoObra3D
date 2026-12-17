@@ -44,6 +44,7 @@ class CaptureActivity : ComponentActivity() {
     private lateinit var orientationListener: OrientationEventListener
     private lateinit var session: File
     private var provider: ProcessCameraProvider? = null
+    private var observedCameraState: androidx.lifecycle.LiveData<androidx.camera.core.CameraState>? = null
     private var preview: Preview? = null
     private var imageCapture: ImageCapture? = null
     private var foreground = false
@@ -279,6 +280,8 @@ class CaptureActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        observedCameraState?.removeObservers(this)
+        observedCameraState = null
         captureTimeout?.let { handler.removeCallbacks(it) }
         captureGeneration++
         activePending?.delete()
@@ -345,7 +348,9 @@ class CaptureActivity : ComponentActivity() {
                 provider = cameraProvider
                 preview = cameraPreview
                 imageCapture = capture
-                camera.cameraInfo.cameraState.observe(this) { state ->
+                observedCameraState?.removeObservers(this)
+                observedCameraState = camera.cameraInfo.cameraState
+                observedCameraState?.observe(this) { state ->
                     if (imageCapture !== capture) return@observe
                     cameraError = state.error != null
                     if (cameraError) {
