@@ -86,7 +86,7 @@ class MainActivity : Activity() {
     private fun showGallery(dir: File) {
         val photos = dir.listFiles()?.filter {
             it.isFile && it.extension.equals("jpg", true)
-        }?.sortedBy { it.name }.orEmpty()
+        }?.sortedWith(compareBy<File> { it.lastModified() }.thenBy { it.name }).orEmpty()
         if (photos.isEmpty()) {
             AlertDialog.Builder(this).setTitle(dir.name)
                 .setMessage("No hay fotografías guardadas")
