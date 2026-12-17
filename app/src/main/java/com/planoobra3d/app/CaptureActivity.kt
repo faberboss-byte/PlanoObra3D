@@ -17,6 +17,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -190,8 +191,7 @@ class CaptureActivity : ComponentActivity() {
         val closeButton = Button(this).apply {
             setText(R.string.capture_close)
             setOnClickListener {
-                stopAutomatic()
-                if (saving) closeRequested = true else finish()
+                requestClose()
             }
         }
         val layout = LinearLayout(this).apply {
@@ -212,6 +212,9 @@ class CaptureActivity : ComponentActivity() {
             insets
         }
         setContentView(layout)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = requestClose()
+        })
         updateButtons()
 
         orientationListener = object : OrientationEventListener(this) {
@@ -294,6 +297,13 @@ class CaptureActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    private fun requestClose() {
+        closeRequested = true
+        stopAutomatic()
+        updateButtons()
+        if (!saving) finish()
+    }
+
     private fun askForCamera() {
         permissionButton.isEnabled = false
         requestCamera.launch(Manifest.permission.CAMERA)
@@ -359,7 +369,7 @@ class CaptureActivity : ComponentActivity() {
 
     private fun takePhoto() {
         val capture = imageCapture
-        if (capture == null || !foreground || (!streaming && !automatic) || cameraError || saving) {
+        if (closeRequested || capture == null || !foreground || (!streaming && !automatic) || cameraError || saving) {
             // A transient preview interruption must not cancel the scan.
             // Stream/camera observers rearm when the camera becomes ready.
             return
@@ -510,7 +520,7 @@ class CaptureActivity : ComponentActivity() {
     }
 
     private fun updateButtons() {
-        val ready = foreground && streaming && !cameraError && imageCapture != null
+        val ready = !closeRequested && foreground && streaming && !cameraError && imageCapture != null
         manualButton.isEnabled = ready && !saving && !automatic
         automaticButton.isEnabled = automatic || (ready && !saving)
         automaticButton.setText(
