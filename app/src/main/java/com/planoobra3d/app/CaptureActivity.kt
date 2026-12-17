@@ -54,6 +54,7 @@ class CaptureActivity : ComponentActivity() {
     private var captureTimeout: Runnable? = null
     private var activePending: File? = null
     private var savedCount = 0
+    private var closeRequested = false
     private var consecutiveCaptureErrors = 0
     private var captureRotation = Surface.ROTATION_0
 
@@ -188,7 +189,10 @@ class CaptureActivity : ComponentActivity() {
         }
         val closeButton = Button(this).apply {
             setText(R.string.capture_close)
-            setOnClickListener { finish() }
+            setOnClickListener {
+                stopAutomatic()
+                if (saving) closeRequested = true else finish()
+            }
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -426,6 +430,7 @@ class CaptureActivity : ComponentActivity() {
                     referencePose = capturedPose
                     lastSavedAt = SystemClock.elapsedRealtime()
                     saving = false
+                    if (closeRequested) { finish(); return }
                     if (isFinishing || isDestroyed) return
                     showCount()
                     updateButtons()
@@ -482,6 +487,7 @@ class CaptureActivity : ComponentActivity() {
         Log.e(TAG, "Could not save capture", error)
         saving = false
         stopAutomatic()
+        if (closeRequested) { finish(); return }
         if (!isFinishing && !isDestroyed) {
             val message = if (error is ImageCaptureException &&
                 error.imageCaptureError != ImageCapture.ERROR_FILE_IO
